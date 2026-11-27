@@ -27,18 +27,19 @@
           exit
 
     - name: Registrar tarefa para executar o script fora da sessao WinRM
-      ansible.windows.win_scheduled_task:
-        name: ReiniciarSimphonyServiceHost
-        description: Executa reiniciar_servicehost.bat sob demanda pelo Ansible
-        actions:
-          - path: 'C:\Windows\System32\cmd.exe'
-            arguments: '/c "C:\Micros\Simphony\WebServer\reiniciar_servicehost.bat"'
-            working_directory: 'C:\Micros\Simphony\WebServer'
-        username: SYSTEM
-        logon_type: service_account
-        run_level: highest
-        state: present
-        enabled: true
+      ansible.windows.win_shell: |
+        $ErrorActionPreference = 'Stop'
+        $action = New-ScheduledTaskAction `
+          -Execute 'C:\Windows\System32\cmd.exe' `
+          -Argument '/c "C:\Micros\Simphony\WebServer\reiniciar_servicehost.bat"' `
+          -WorkingDirectory 'C:\Micros\Simphony\WebServer'
+        $principal = New-ScheduledTaskPrincipal `
+          -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+        Register-ScheduledTask `
+          -TaskName 'ReiniciarSimphonyServiceHost' `
+          -Action $action -Principal $principal `
+          -Description 'Executa reiniciar_servicehost.bat sob demanda pelo Ansible' `
+          -Force | Out-Null
 
     - name: Registrar os identificadores dos processos atuais
       ansible.windows.win_shell: |
@@ -49,12 +50,9 @@
       changed_when: false
 
     - name: Executar a tarefa de reinicio
-      ansible.windows.win_command:
-        argv:
-          - 'C:\Windows\System32\schtasks.exe'
-          - /Run
-          - /TN
-          - ReiniciarSimphonyServiceHost
+      ansible.windows.win_shell: |
+        $ErrorActionPreference = 'Stop'
+        Start-ScheduledTask -TaskName 'ReiniciarSimphonyServiceHost'
       changed_when: true
 
     - name: Confirmar que o processo voltou a executar
