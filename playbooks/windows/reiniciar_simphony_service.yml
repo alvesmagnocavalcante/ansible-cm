@@ -1,0 +1,78 @@
+---
+- name: Reiniciar o servico do Simphony WebServer
+  hosts: windows_hosts
+  gather_facts: false
+
+  vars:
+    simphony_service_executable: 'C:\Micros\Simphony\WebServer\ServiceHost.exe'
+
+  tasks:
+    - name: Localizar o servico pelo caminho do executavel
+      ansible.windows.win_shell: |
+        $targetPath = [Environment]::ExpandEnvironmentVariables(
+          $env:SIMPHONY_SERVICE_EXECUTABLE
+        )
+        $targetPath = [IO.Path]::GetFullPath($targetPath)
+
+        $services = @(
+          Get-CimInstance -ClassName Win32_Service | Where-Object {
+            $pathName = [Environment]::ExpandEnvironmentVariables($_.PathName)
+            $match = [regex]::Match(
+              $pathName,
+              '^"?(.+?\.exe)"?(?:\s|$)',
+              [Text.RegularExpressions.RegexOptions]::IgnoreCase
+            )
+
+            if (-not $match.Success) {
+              return $false
+            }
+
+            try {
+              [IO.Path]::GetFullPath($match.Groups[1].Value) -ieq $targetPath
+            }
+            catch {
+              $false
+            }
+          }
+        )
+
+        if ($services.Count -eq 0) {
+          throw "Nenhum servico encontrado para o executavel: $targetPath"
+        }
+
+        if ($services.Count -gt 1) {
+          $serviceNames = ($services.Name | Sort-Object) -join ', '
+          throw "Mais de um servico usa o executavel $targetPath`: $serviceNames"
+        }
+
+        $services[0].Name
+      environment:
+        SIMPHONY_SERVICE_EXECUTABLE: "{{ simphony_service_executable }}"
+      register: simphony_service_lookup
+      changed_when: false
+
+    - name: Definir o nome do servico do Simphony
+      ansible.builtin.set_fact:
+        simphony_service_name: "{{ simphony_service_lookup.stdout | trim }}"
+
+    - name: Reiniciar o servico do Simphony
+      ansible.windows.win_service:
+        name: "{{ simphony_service_name }}"
+        state: restarted
+
+    - name: Consultar o estado do servico apos o reinicio
+      ansible.windows.win_service_info:
+        name: "{{ simphony_service_name }}"
+      register: simphony_service_status
+      until:
+        - simphony_service_status.exists
+        - simphony_service_status.services | length == 1
+        - simphony_service_status.services[0].state == 'started'
+      retries: 5
+      delay: 3
+
+    - name: Exibir o servico reiniciado
+      ansible.builtin.debug:
+        msg: >-
+          Servico {{ simphony_service_status.services[0].display_name }}
+          ({{ simphony_service_name }}) reiniciado com sucesso.
