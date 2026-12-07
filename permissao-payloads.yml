@@ -1,6 +1,6 @@
 ---
 - name: Conceder leitura aos payloads fiscais dos PDVs
-  hosts: "{{ pdv_group | mandatory }}"
+  hosts: windows_hosts
   gather_facts: false
   serial: 1
   vars:
