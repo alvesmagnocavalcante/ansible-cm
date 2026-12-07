@@ -1,0 +1,94 @@
+---
+- name: Conceder leitura aos payloads fiscais dos PDVs
+  hosts: "{{ pdv_group | mandatory }}"
+  gather_facts: false
+  serial: 1
+  vars:
+    payload_directory: 'C:\Micros\Simphony\WebServer\fiscal\payloads'
+
+  pre_tasks:
+    - name: Verificar se a pasta existe no PDV
+      ansible.windows.win_stat:
+        path: '{{ payload_directory }}'
+      register: payload_directory_stat
+
+    - name: Parar se a pasta nao existir
+      ansible.builtin.assert:
+        that:
+          - payload_directory_stat.stat.exists
+          - payload_directory_stat.stat.isdir
+        fail_msg: 'Pasta de payloads ausente em {{ inventory_hostname }}.'
+
+  tasks:
+    - name: Conceder leitura na pasta e nos arquivos existentes
+      ansible.windows.win_powershell:
+        parameters:
+          Root: '{{ payload_directory }}'
+        script: |
+          [CmdletBinding(SupportsShouldProcess)]
+          param(
+              [Parameter(Mandatory)][string]$Root
+          )
+
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference = 'Stop'
+          # S-1-1-0 = Everyone/Todos, independente de idioma ou dominio.
+          $sid = [System.Security.Principal.SecurityIdentifier]::new('S-1-1-0')
+          $readRights = [System.Security.AccessControl.FileSystemRights]::Read
+          $readData = [System.Security.AccessControl.FileSystemRights]::ReadData
+          $allow = [System.Security.AccessControl.AccessControlType]::Allow
+          $deny = [System.Security.AccessControl.AccessControlType]::Deny
+          $none = [System.Security.AccessControl.PropagationFlags]::None
+          $state = @{ changed = 0; checked = 0; skippedLinks = 0 }
+
+          function Set-ReadAcl {
+              param([System.IO.FileSystemInfo]$Item)
+
+              if (($Item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+                  $state.skippedLinks++
+                  return
+              }
+              $state.checked++
+              $acl = Get-Acl -LiteralPath $Item.FullName -ErrorAction Stop
+              $rules = $acl.GetAccessRules($true, $true,
+                  [System.Security.Principal.SecurityIdentifier])
+              $hasRead = $false
+              foreach ($accessRule in $rules) {
+                  if ($accessRule.AccessControlType -eq $deny -and
+                      (($accessRule.FileSystemRights -band $readData) -ne 0)) {
+                      throw "Regra de negacao de leitura para $($accessRule.IdentityReference.Value) em $($Item.FullName); revisar manualmente."
+                  }
+                  if ($accessRule.IdentityReference.Value -ne $sid.Value) { continue }
+                  if ($accessRule.AccessControlType -eq $allow -and
+                      (($accessRule.FileSystemRights -band $readRights) -eq $readRights)) {
+                      $hasRead = $true
+                  }
+              }
+              if ($hasRead) { return }
+
+              $inherit = [System.Security.AccessControl.InheritanceFlags]::None
+              if ($Item.PSIsContainer) {
+                  $inherit = [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor
+                      [System.Security.AccessControl.InheritanceFlags]::ObjectInherit
+              }
+              $rule = [System.Security.AccessControl.FileSystemAccessRule]::new(
+                  $sid, $readRights, $inherit, $none, $allow)
+              $acl.AddAccessRule($rule)
+              if (-not $Ansible.CheckMode) {
+                  Set-Acl -LiteralPath $Item.FullName -AclObject $acl -ErrorAction Stop
+              }
+              $state.changed++
+          }
+
+          Set-ReadAcl -Item (Get-Item -LiteralPath $Root -ErrorAction Stop)
+          Get-ChildItem -LiteralPath $Root -Recurse -Force -ErrorAction Stop |
+              ForEach-Object { Set-ReadAcl -Item $_ }
+
+          $Ansible.Changed = $state.changed -gt 0
+          $Ansible.Result = @{
+              caminho = $Root
+              principal = 'Everyone (S-1-1-0)'
+              itens_verificados = $state.checked
+              itens_alterados = $state.changed
+              links_ignorados = $state.skippedLinks
+          }
