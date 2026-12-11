@@ -2,7 +2,7 @@
 # Envia nfce-trigger/configs/<maquina>/config.ini para a maquina,
 # substituindo o atual. O arquivo antigo fica salvo com data no nome.
 - name: Enviar config.ini do trigger NFCe
-  hosts: "{{ alvo | mandatory }}"
+  hosts: windows
   gather_facts: false
   serial: 1
   vars:
