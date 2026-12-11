@@ -1,0 +1,2 @@
+# Mantem os config.ini exatamente como estao (sem converter quebras de linha)
+nfce-trigger/configs/** -text

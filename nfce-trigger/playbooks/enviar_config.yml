@@ -1,0 +1,37 @@
+---
+# Envia nfce-trigger/configs/<maquina>/config.ini para a maquina,
+# substituindo o atual. O arquivo antigo fica salvo com data no nome.
+- name: Enviar config.ini do trigger NFCe
+  hosts: "{{ alvo | mandatory }}"
+  gather_facts: false
+  serial: 1
+  vars:
+    config_path: 'C:\NFCe\src\trigger\config\config.ini'
+    config_local: '{{ playbook_dir }}/../configs/{{ inventory_hostname }}/config.ini'
+
+  pre_tasks:
+    - name: Verificar se o arquivo corrigido existe no repositorio
+      ansible.builtin.stat:
+        path: '{{ config_local }}'
+      delegate_to: localhost
+      register: local_stat
+
+    - name: Parar se nao existir
+      ansible.builtin.assert:
+        that: local_stat.stat.exists
+        fail_msg: 'Arquivo nao encontrado no repositorio: nfce-trigger/configs/{{ inventory_hostname }}/config.ini'
+
+  tasks:
+    - name: Substituir o config.ini (com backup do antigo)
+      ansible.windows.win_copy:
+        src: '{{ config_local }}'
+        dest: '{{ config_path }}'
+        backup: true
+      register: envio
+
+    - name: Resultado
+      ansible.builtin.debug:
+        msg: >-
+          {{ 'Enviado. Backup do antigo: ' ~ envio.backup_file
+             if envio.backup_file is defined
+             else 'Sem alteracao: o arquivo ja era igual.' }}

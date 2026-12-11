@@ -1,0 +1,19 @@
+---
+# Mostra no log o config.ini atual do trigger NFCe da maquina escolhida.
+# Copie o texto do log para nfce-trigger/configs/<maquina>/config.ini.
+- name: Buscar config.ini do trigger NFCe
+  hosts: "{{ alvo | mandatory }}"
+  gather_facts: false
+  serial: 1
+  vars:
+    config_path: 'C:\NFCe\src\trigger\config\config.ini'
+
+  tasks:
+    - name: Ler o config.ini
+      ansible.windows.win_slurp:
+        src: '{{ config_path }}'
+      register: config_atual
+
+    - name: Conteudo (salvar em nfce-trigger/configs/{{ inventory_hostname }}/config.ini)
+      ansible.builtin.debug:
+        msg: "{{ (config_atual.content | b64decode).splitlines() }}"
