@@ -10,7 +10,7 @@
 
   tasks:
     - name: Ler o config.ini
-      ansible.windows.win_slurp:
+      ansible.builtin.slurp:
         src: '{{ config_path }}'
       register: config_atual
 
